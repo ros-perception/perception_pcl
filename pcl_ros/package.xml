@@ -33,7 +33,7 @@
 
   <build_export_depend>libpcl-all-dev</build_export_depend>
 
-  <depend>eigen</depend>
+  <build_depend>eigen</build_depend>
   <depend>pcl_conversions</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_components</depend>
@@ -52,6 +52,8 @@
   <exec_depend>libpcl-io</exec_depend>
   <exec_depend>libpcl-segmentation</exec_depend>
   <exec_depend>libpcl-surface</exec_depend>
+
+  <build_export_depend>eigen</build_export_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
