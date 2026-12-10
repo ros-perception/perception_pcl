@@ -1,4 +1,8 @@
+#include <array>
+#include <cstdint>
+#include <cstring>
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -201,6 +205,122 @@ TEST(PCLConversionStamp, FromPCLPreservesClockType)
     pcl_conversions::fromPCL(pcl_stamp, d);
     EXPECT_TRUE(d.get_clock_type() == RCL_CLOCK_UNINITIALIZED);
   }
+}
+
+namespace {
+
+// Make a cloud with FLOAT32 fields x, y and z at the given offsets
+sensor_msgs::msg::PointCloud2 makeXYZCloud(
+  const std::vector<std::array<float, 3>> & points, std::uint32_t point_step,
+  const std::array<std::uint32_t, 3> & offsets)
+{
+  sensor_msgs::msg::PointCloud2 cloud;
+  cloud.height = 1;
+  cloud.width = static_cast<std::uint32_t>(points.size());
+  cloud.point_step = point_step;
+  cloud.row_step = cloud.width * point_step;
+  cloud.is_dense = true;
+  const char * names[3] = {"x", "y", "z"};
+  for (size_t f = 0; f < 3; ++f) {
+    sensor_msgs::msg::PointField field;
+    field.name = names[f];
+    field.offset = offsets[f];
+    field.datatype = sensor_msgs::msg::PointField::FLOAT32;
+    field.count = 1;
+    cloud.fields.push_back(field);
+  }
+  cloud.data.resize(points.size() * point_step);
+  for (size_t p = 0; p < points.size(); ++p) {
+    for (size_t f = 0; f < 3; ++f) {
+      memcpy(&cloud.data[p * point_step + offsets[f]], &points[p][f], sizeof(float));
+    }
+  }
+  return cloud;
+}
+
+// Read x, y and z of every point of a cloud made by makeXYZCloud or concatenatePointCloud
+std::vector<std::array<float, 3>> readXYZ(const sensor_msgs::msg::PointCloud2 & cloud)
+{
+  std::vector<std::array<float, 3>> points(cloud.width * cloud.height);
+  for (size_t p = 0; p < points.size(); ++p) {
+    for (size_t f = 0; f < 3; ++f) {
+      memcpy(&points[p][f], &cloud.data[p * cloud.point_step + cloud.fields[f].offset],
+        sizeof(float));
+    }
+  }
+  return points;
+}
+
+const std::vector<std::array<float, 3>> points1 = {{1.f, 2.f, 3.f}, {4.f, 5.f, 6.f}};
+const std::vector<std::array<float, 3>> points2 = {{7.f, 8.f, 9.f}, {10.f, 11.f, 12.f}};
+const std::vector<std::array<float, 3>> points12 = {
+  {1.f, 2.f, 3.f}, {4.f, 5.f, 6.f}, {7.f, 8.f, 9.f}, {10.f, 11.f, 12.f}};
+
+}  // namespace
+
+TEST(PCLConcatenatePointCloud, SameLayout)
+{
+  const auto cloud1 = makeXYZCloud(points1, 16, {0, 4, 8});
+  const auto cloud2 = makeXYZCloud(points2, 16, {0, 4, 8});
+  sensor_msgs::msg::PointCloud2 out;
+  ASSERT_TRUE(pcl::concatenatePointCloud(cloud1, cloud2, out));
+  EXPECT_EQ(out.width, 4u);
+  EXPECT_EQ(out.height, 1u);
+  EXPECT_EQ(out.point_step, 16u);
+  EXPECT_EQ(out.row_step, 64u);
+  ASSERT_EQ(out.data.size(), 64u);
+  EXPECT_EQ(readXYZ(out), points12);
+}
+
+TEST(PCLConcatenatePointCloud, BothEmpty)
+{
+  const auto cloud1 = makeXYZCloud({}, 16, {0, 4, 8});
+  const auto cloud2 = makeXYZCloud({}, 16, {0, 4, 8});
+  sensor_msgs::msg::PointCloud2 out;
+  ASSERT_TRUE(pcl::concatenatePointCloud(cloud1, cloud2, out));
+  EXPECT_EQ(out.width, 0u);
+  EXPECT_TRUE(out.data.empty());
+}
+
+TEST(PCLConcatenatePointCloud, DifferentPointStep)
+{
+  // x, y and z with the padding of pcl::PointXYZ, and packed as pcl::toROSMsg makes them
+  const auto padded1 = makeXYZCloud(points1, 16, {0, 4, 8});
+  const auto packed2 = makeXYZCloud(points2, 12, {0, 4, 8});
+  sensor_msgs::msg::PointCloud2 out;
+  ASSERT_TRUE(pcl::concatenatePointCloud(padded1, packed2, out));
+  EXPECT_EQ(out.width, 4u);
+  EXPECT_EQ(out.point_step, 16u);
+  ASSERT_EQ(out.data.size(), 64u);
+  EXPECT_EQ(readXYZ(out), points12);
+
+  const auto packed1 = makeXYZCloud(points1, 12, {0, 4, 8});
+  const auto padded2 = makeXYZCloud(points2, 16, {0, 4, 8});
+  ASSERT_TRUE(pcl::concatenatePointCloud(packed1, padded2, out));
+  EXPECT_EQ(out.width, 4u);
+  EXPECT_EQ(out.point_step, 12u);
+  ASSERT_EQ(out.data.size(), 48u);
+  EXPECT_EQ(readXYZ(out), points12);
+}
+
+TEST(PCLConcatenatePointCloud, DifferentFieldOffsets)
+{
+  const auto cloud1 = makeXYZCloud(points1, 16, {0, 4, 8});
+  const auto cloud2 = makeXYZCloud(points2, 16, {4, 8, 12});
+  sensor_msgs::msg::PointCloud2 out;
+  ASSERT_TRUE(pcl::concatenatePointCloud(cloud1, cloud2, out));
+  EXPECT_EQ(out.width, 4u);
+  ASSERT_EQ(out.data.size(), 64u);
+  EXPECT_EQ(readXYZ(out), points12);
+}
+
+TEST(PCLConcatenatePointCloud, DifferentFieldSize)
+{
+  const auto cloud1 = makeXYZCloud(points1, 16, {0, 4, 8});
+  auto cloud2 = makeXYZCloud(points2, 16, {0, 8, 12});
+  cloud2.fields[0].datatype = sensor_msgs::msg::PointField::FLOAT64;
+  sensor_msgs::msg::PointCloud2 out;
+  EXPECT_FALSE(pcl::concatenatePointCloud(cloud1, cloud2, out));
 }
 
 int main(int argc, char **argv) {

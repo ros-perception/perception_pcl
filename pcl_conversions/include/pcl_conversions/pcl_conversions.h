@@ -735,21 +735,65 @@ namespace pcl {
     }
     else
     {
+      // The data of cloud2 can be appended as is only if its points have the same layout
+      bool same_layout = (cloud1.point_step == cloud2.point_step);
       for (size_t i = 0; i < cloud1.fields.size (); ++i)
       {
+        const auto & field1 = cloud1.fields[i];
+        const auto & field2 = cloud2.fields[i];
         // We're fine with the special RGB vs RGBA use case
-        if ((cloud1.fields[i].name == "rgb" && cloud2.fields[i].name == "rgba") ||
-            (cloud1.fields[i].name == "rgba" && cloud2.fields[i].name == "rgb"))
-          continue;
         // Otherwise we need to make sure the names are the same
-        if (cloud1.fields[i].name != cloud2.fields[i].name)
+        if (!((field1.name == "rgb" && field2.name == "rgba") ||
+              (field1.name == "rgba" && field2.name == "rgb")) &&
+            field1.name != field2.name)
         {
-          PCL_ERROR ("[pcl::concatenatePointCloud] Name of field %d in cloud1, %s, does not match name in cloud2, %s\n", i, cloud1.fields[i].name.c_str (), cloud2.fields[i].name.c_str ());
+          PCL_ERROR ("[pcl::concatenatePointCloud] Name of field %zu in cloud1, %s, does not match name in cloud2, %s\n", i, field1.name.c_str (), field2.name.c_str ());
           return (false);
         }
+        // The data of a field is copied as is, so it needs the same size in both clouds
+        const size_t field_size = static_cast<size_t>(pcl::getFieldSize(field1.datatype));
+        if (field1.count != field2.count ||
+            field_size != static_cast<size_t>(pcl::getFieldSize(field2.datatype)))
+        {
+          PCL_ERROR ("[pcl::concatenatePointCloud] Size of field %s in cloud1 does not match size of field %s in cloud2\n", field1.name.c_str (), field2.name.c_str ());
+          return (false);
+        }
+        // Every field has to lie within one point of its cloud
+        const size_t field_bytes = field1.count * field_size;
+        if (field1.offset + field_bytes > cloud1.point_step ||
+            field2.offset + field_bytes > cloud2.point_step)
+        {
+          PCL_ERROR ("[pcl::concatenatePointCloud] Field %s does not fit in a point of cloud1 or cloud2\n", field1.name.c_str ());
+          return (false);
+        }
+        if (field1.offset != field2.offset)
+          same_layout = false;
       }
-      cloud_out.data.resize (nrpts + cloud2.data.size ());
-      memcpy (&cloud_out.data[nrpts], &cloud2.data[0], cloud2.data.size ());
+
+      if (same_layout)
+      {
+        cloud_out.data.insert (cloud_out.data.end (), cloud2.data.begin (), cloud2.data.end ());
+      }
+      else
+      {
+        // Copy the points of cloud2 field by field into the layout of cloud1
+        const size_t nrpts2 = static_cast<size_t>(cloud2.width) * cloud2.height;
+        if (cloud2.data.size () < nrpts2 * cloud2.point_step)
+        {
+          PCL_ERROR ("[pcl::concatenatePointCloud] Size of data in cloud2 (%zu) is smaller than width * height * point_step\n", cloud2.data.size ());
+          return (false);
+        }
+        cloud_out.data.resize (nrpts + nrpts2 * cloud_out.point_step);
+        for (size_t cp = 0; cp < nrpts2; ++cp)
+        {
+          for (size_t i = 0; i < cloud1.fields.size (); ++i)
+          {
+            memcpy (&cloud_out.data[nrpts + cp * cloud1.point_step + cloud1.fields[i].offset],
+                    &cloud2.data[cp * cloud2.point_step + cloud2.fields[i].offset],
+                    cloud1.fields[i].count * static_cast<size_t>(pcl::getFieldSize(cloud1.fields[i].datatype)));
+          }
+        }
+      }
     }
     return (true);
   }
