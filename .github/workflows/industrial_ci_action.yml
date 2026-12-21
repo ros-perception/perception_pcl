@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ROS_DISTRO: [kilted, lyrical]
+        ROS_DISTRO: [lyrical]
         ROS_REPO: [main]
         include:
           - ROS_DISTRO: rolling
