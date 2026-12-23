@@ -580,7 +580,7 @@ namespace pcl {
     pcl_conversions::copyPointCloud2MetaData(cloud, pcl_pc2); // Like pcl_conversions::toPCL, but does not copy the binary data
     pcl::MsgFieldMap field_map;
     pcl::createMapping<T> (pcl_pc2.fields, field_map);
-    pcl::fromPCLPointCloud2(pcl_pc2, pcl_cloud, field_map, &cloud.data[0]);
+    pcl::fromPCLPointCloud2(pcl_pc2, pcl_cloud, field_map, cloud.data.data());
 #else
     pcl_conversions::toPCL(cloud, pcl_pc2);
     pcl::fromPCLPointCloud2(pcl_pc2, pcl_cloud);
@@ -748,8 +748,7 @@ namespace pcl {
           return (false);
         }
       }
-      cloud_out.data.resize (nrpts + cloud2.data.size ());
-      memcpy (&cloud_out.data[nrpts], &cloud2.data[0], cloud2.data.size ());
+      cloud_out.data.insert (cloud_out.data.end (), cloud2.data.begin (), cloud2.data.end ());
     }
     return (true);
   }

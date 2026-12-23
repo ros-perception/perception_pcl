@@ -1,6 +1,11 @@
+#include <algorithm>
+#include <cstddef>
 #include <string>
 
 #include "gtest/gtest.h"
+
+#include <pcl/point_types.h>
+#include <sensor_msgs/point_cloud2_iterator.hpp>
 
 #include "pcl_conversions/pcl_conversions.h"
 
@@ -100,6 +105,51 @@ TEST_F(PCLConversionTests, pointcloud2Conversion) {
   pcl_conversions::toPCL(pc2, pcl_pc2_2);
   test_pc(pcl_pc2_2);
   EXPECT_EQ(pcl_pc2.header.stamp, pcl_pc2_2.header.stamp);
+}
+
+sensor_msgs::msg::PointCloud2 makeXYZCloud(std::size_t count) {
+  sensor_msgs::msg::PointCloud2 msg;
+  msg.height = 1;
+  msg.header.frame_id = "lidar";
+  sensor_msgs::PointCloud2Modifier modifier(msg);
+  modifier.setPointCloud2FieldsByString(1, "xyz");
+  modifier.resize(count);
+  return msg;
+}
+
+TEST(PCLPointCloud2Tests, fromROSMsgClearsPreviousPoints) {
+  const auto msg = makeXYZCloud(0);
+  pcl::PointCloud<pcl::PointXYZ> cloud;
+  cloud.resize(1);
+
+  pcl::fromROSMsg(msg, cloud);
+  EXPECT_TRUE(cloud.empty());
+  EXPECT_EQ(msg.header.frame_id, cloud.header.frame_id);
+}
+
+TEST(PCLPointCloud2Tests, concatenateTwoEmptyClouds) {
+  const auto empty = makeXYZCloud(0);
+  auto result = makeXYZCloud(1);
+
+  ASSERT_TRUE(pcl::concatenatePointCloud(empty, empty, result));
+  EXPECT_TRUE(result.data.empty());
+  EXPECT_EQ(0U, result.width);
+  EXPECT_EQ(0U, result.row_step);
+  EXPECT_EQ(empty.fields, result.fields);
+}
+
+TEST(PCLPointCloud2Tests, concatenatePreservesPointOrder) {
+  auto first = makeXYZCloud(1);
+  auto second = makeXYZCloud(1);
+  first.data.front() = 0x11;
+  second.data.back() = 0x22;
+  sensor_msgs::msg::PointCloud2 result;
+
+  ASSERT_TRUE(pcl::concatenatePointCloud(first, second, result));
+  ASSERT_EQ(first.data.size() + second.data.size(), result.data.size());
+  EXPECT_TRUE(std::equal(first.data.begin(), first.data.end(), result.data.begin()));
+  EXPECT_TRUE(std::equal(second.data.begin(), second.data.end(),
+                         result.data.begin() + first.data.size()));
 }
 
 } // namespace
