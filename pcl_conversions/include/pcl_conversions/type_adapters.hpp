@@ -39,7 +39,7 @@
  * rclcpp type adapters for PCL types:
  *
  *   pcl::PCLPointCloud2      <=> sensor_msgs::msg::PointCloud2
- *   std::shared_ptr<const pcl::PointCloud<PointT>>  <=> sensor_msgs::msg::PointCloud2
+ *   pcl::PointCloud<PointT>  <=> sensor_msgs::msg::PointCloud2
  *   pcl::PointIndices        <=> pcl_msgs::msg::PointIndices
  *   pcl::PCLImage            <=> sensor_msgs::msg::Image
  *   pcl::PCLPointField       <=> sensor_msgs::msg::PointField
@@ -50,10 +50,11 @@
  * Otherwise it is converted once per side, with the functions from pcl_conversions.h.
  *
  *   using Adapter = rclcpp::TypeAdapter<
- *     std::shared_ptr<const pcl::PointCloud<pcl::PointXYZ>>, sensor_msgs::msg::PointCloud2>;
+ *     pcl::PointCloud<pcl::PointXYZ>, sensor_msgs::msg::PointCloud2>;
  *   auto pub = node->create_publisher<Adapter>("cloud", 10);
+ *   pub->publish(std::make_unique<pcl::PointCloud<pcl::PointXYZ>>(cloud));
  *   auto sub = node->create_subscription<Adapter>(
- *     "cloud", 10, [](const std::shared_ptr<const pcl::PointCloud<pcl::PointXYZ>> & cloud) {...});
+ *     "cloud", 10, [](std::unique_ptr<pcl::PointCloud<pcl::PointXYZ>> cloud) {...});
  *
  * This header is not included by pcl_conversions.h, include it where it is needed.
  *
@@ -63,15 +64,16 @@
  *    dropped, and fields of PointT that the message does not have are left at their default
  *    value (PCL prints a warning). Nothing throws.
  *  - pcl::PCLHeader keeps the stamp in microseconds, so a conversion loses sub-microsecond
- *    precision (the converters in pcl_conversions.h decide whether that rounds or truncates). header.seq is not kept, and neither are
- *    sensor_origin_ / sensor_orientation_ of pcl::PointCloud. An object that is passed through
- *    intra-process communication without conversion keeps all of it.
- *  - pcl::PointCloud<PointT> is adapted as std::shared_ptr<const pcl::PointCloud<PointT>>,
- *    PCL's ConstPtr. Adapting the cloud itself would make rclcpp allocate it with std::allocator
- *    and free it with PCL's aligned operator delete, which crashes in code built with AVX. With
- *    the pointer, rclcpp only handles the pointer and the cloud is created by pcl::make_shared.
- *    The pointer is shared between intra-process subscribers, so treat the cloud as read-only.
- *    A null pointer cannot be published (std::invalid_argument).
+ *    precision (the converters in pcl_conversions.h decide whether that rounds or truncates).
+ *    header.seq is not kept, and neither are sensor_origin_ / sensor_orientation_ of
+ *    pcl::PointCloud. An object that is passed through intra-process communication without
+ *    conversion keeps all of it.
+ *  - rclcpp creates the objects it hands to a subscription with std::allocator and frees them
+ *    with delete. A pcl::PointCloud built by PCL 1.14 or older (C++14) has its own aligned
+ *    operator new/delete, which does not match, and that crashes in code built with AVX. PCL
+ *    1.15 and newer are built as C++17 and do not have it. A static_assert in convert_to_custom
+ *    stops the build when pcl::PointCloud still has its own operator new. Publish a
+ *    pcl::PointCloud with publish(std::unique_ptr<...>).
  *  - The PCL types have no std_msgs/Header, so message_filters synchronizers and tf2 message
  *    filters cannot read their stamp or frame_id. Do not use adapted PCL types with them.
  */
@@ -80,13 +82,9 @@
 #include <pcl/PCLPointCloud2.h>
 #include <pcl/PCLPointField.h>
 #include <pcl/PointIndices.h>
-#include <pcl/memory.h>
 #include <pcl/point_cloud.h>
 
-#include <memory>
-#include <stdexcept>
 #include <type_traits>
-#include <utility>
 
 #include <pcl_msgs/msg/point_indices.hpp>
 #include <rclcpp/type_adapter.hpp>
@@ -115,26 +113,24 @@ struct rclcpp::TypeAdapter<pcl::PCLPointCloud2, sensor_msgs::msg::PointCloud2>
 };
 
 template<typename PointT>
-struct rclcpp::TypeAdapter<std::shared_ptr<const pcl::PointCloud<PointT>>,
-  sensor_msgs::msg::PointCloud2>
+struct rclcpp::TypeAdapter<pcl::PointCloud<PointT>, sensor_msgs::msg::PointCloud2>
 {
   using is_specialized = std::true_type;
-  using custom_type = std::shared_ptr<const pcl::PointCloud<PointT>>;
+  using custom_type = pcl::PointCloud<PointT>;
   using ros_message_type = sensor_msgs::msg::PointCloud2;
 
   static void convert_to_ros_message(const custom_type & source, ros_message_type & destination)
   {
-    if (!source) {
-      throw std::invalid_argument("cannot publish a null pcl::PointCloud pointer");
-    }
-    pcl::toROSMsg(*source, destination);
+    pcl::toROSMsg(source, destination);
   }
 
   static void convert_to_custom(const ros_message_type & source, custom_type & destination)
   {
-    auto cloud = pcl::make_shared<pcl::PointCloud<PointT>>();
-    pcl::fromROSMsg(source, *cloud);
-    destination = std::move(cloud);
+    static_assert(
+      !rclcpp::detail::has_overloaded_operator_new_v<custom_type>,
+      "pcl::PointCloud has its own operator new, which rclcpp does not match when it creates "
+      "the message, use a PCL built with C++17 or newer");
+    pcl::fromROSMsg(source, destination);
   }
 };
 

@@ -36,7 +36,6 @@
 #include <pcl/PCLPointCloud2.h>
 #include <pcl/PCLPointField.h>
 #include <pcl/PointIndices.h>
-#include <pcl/memory.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 
@@ -44,7 +43,6 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -71,11 +69,9 @@ using PointIndicesAdapter = rclcpp::TypeAdapter<pcl::PointIndices, pcl_msgs::msg
 using PCLImageAdapter = rclcpp::TypeAdapter<pcl::PCLImage, sensor_msgs::msg::Image>;
 using PCLPointFieldAdapter = rclcpp::TypeAdapter<pcl::PCLPointField, PointField>;
 using XYZCloud = pcl::PointCloud<pcl::PointXYZ>;
-using XYZCloudPtr = std::shared_ptr<const XYZCloud>;
-using XYZCloudAdapter = rclcpp::TypeAdapter<XYZCloudPtr, PointCloud2>;
+using XYZCloudAdapter = rclcpp::TypeAdapter<XYZCloud, PointCloud2>;
 using XYZICloud = pcl::PointCloud<pcl::PointXYZI>;
-using XYZICloudPtr = std::shared_ptr<const XYZICloud>;
-using XYZICloudAdapter = rclcpp::TypeAdapter<XYZICloudPtr, PointCloud2>;
+using XYZICloudAdapter = rclcpp::TypeAdapter<XYZICloud, PointCloud2>;
 
 // 2 rows of 3 points with fields x, y, z; point i is (i, 10 + i, 20 + i).
 pcl::PCLPointCloud2 makeRawCloud()
@@ -106,19 +102,19 @@ pcl::PCLPointCloud2 makeRawCloud()
   return pc;
 }
 
-XYZCloudPtr makeXYZCloud(std::uint32_t width, std::uint32_t height)
+XYZCloud makeXYZCloud(std::uint32_t width, std::uint32_t height)
 {
-  auto cloud = pcl::make_shared<XYZCloud>();
-  cloud->width = width;
-  cloud->height = height;
-  cloud->resize(static_cast<std::size_t>(width) * height);
-  cloud->header.stamp = 1234567;
-  cloud->header.frame_id = "pcl_frame";
-  cloud->is_dense = false;
-  for (std::size_t i = 0; i < cloud->size(); ++i) {
-    (*cloud)[i].x = static_cast<float>(i);
-    (*cloud)[i].y = static_cast<float>(10 + i);
-    (*cloud)[i].z = static_cast<float>(20 + i);
+  XYZCloud cloud;
+  cloud.width = width;
+  cloud.height = height;
+  cloud.resize(static_cast<std::size_t>(width) * height);
+  cloud.header.stamp = 1234567;
+  cloud.header.frame_id = "pcl_frame";
+  cloud.is_dense = false;
+  for (std::size_t i = 0; i < cloud.size(); ++i) {
+    cloud[i].x = static_cast<float>(i);
+    cloud[i].y = static_cast<float>(10 + i);
+    cloud[i].z = static_cast<float>(20 + i);
   }
   return cloud;
 }
@@ -278,7 +274,7 @@ TEST(PCLPointCloud2AdapterTest, StampKeepsMicrosecondResolution)
 
 TEST(PointCloudAdapterTest, ConvertToRosMessage)
 {
-  const XYZCloudPtr source = makeXYZCloud(3, 2);
+  const XYZCloud source = makeXYZCloud(3, 2);
   PointCloud2 msg;
   XYZCloudAdapter::convert_to_ros_message(source, msg);
 
@@ -300,10 +296,10 @@ TEST(PointCloudAdapterTest, ConvertToRosMessage)
   sensor_msgs::PointCloud2ConstIterator<float> x(msg, "x");
   sensor_msgs::PointCloud2ConstIterator<float> y(msg, "y");
   sensor_msgs::PointCloud2ConstIterator<float> z(msg, "z");
-  for (std::size_t i = 0; i < source->size(); ++i, ++x, ++y, ++z) {
-    EXPECT_EQ(*x, (*source)[i].x);
-    EXPECT_EQ(*y, (*source)[i].y);
-    EXPECT_EQ(*z, (*source)[i].z);
+  for (std::size_t i = 0; i < source.size(); ++i, ++x, ++y, ++z) {
+    EXPECT_EQ(*x, source[i].x);
+    EXPECT_EQ(*y, source[i].y);
+    EXPECT_EQ(*z, source[i].z);
   }
 }
 
@@ -329,89 +325,85 @@ TEST(PointCloudAdapterTest, ConvertToCustom)
     *z = static_cast<float>(200 + i);
   }
 
-  XYZCloudPtr custom;
+  XYZCloud custom;
   XYZCloudAdapter::convert_to_custom(msg, custom);
 
-  ASSERT_NE(custom, nullptr);
-  EXPECT_EQ(custom->header.frame_id, "msg_frame");
-  EXPECT_EQ(custom->header.stamp, 2500000u);
-  EXPECT_EQ(custom->width, 2u);
-  EXPECT_EQ(custom->height, 3u);
-  EXPECT_TRUE(custom->is_dense);
-  ASSERT_EQ(custom->size(), 6u);
-  for (std::size_t i = 0; i < custom->size(); ++i) {
-    EXPECT_EQ((*custom)[i].x, static_cast<float>(i));
-    EXPECT_EQ((*custom)[i].y, static_cast<float>(100 + i));
-    EXPECT_EQ((*custom)[i].z, static_cast<float>(200 + i));
+  EXPECT_EQ(custom.header.frame_id, "msg_frame");
+  EXPECT_EQ(custom.header.stamp, 2500000u);
+  EXPECT_EQ(custom.width, 2u);
+  EXPECT_EQ(custom.height, 3u);
+  EXPECT_TRUE(custom.is_dense);
+  ASSERT_EQ(custom.size(), 6u);
+  for (std::size_t i = 0; i < custom.size(); ++i) {
+    EXPECT_EQ(custom[i].x, static_cast<float>(i));
+    EXPECT_EQ(custom[i].y, static_cast<float>(100 + i));
+    EXPECT_EQ(custom[i].z, static_cast<float>(200 + i));
   }
 }
 
 TEST(PointCloudAdapterTest, RoundTripOrganizedCloud)
 {
-  const XYZCloudPtr source = makeXYZCloud(4, 3);
+  const XYZCloud source = makeXYZCloud(4, 3);
   PointCloud2 msg;
   XYZCloudAdapter::convert_to_ros_message(source, msg);
-  XYZCloudPtr back;
+  XYZCloud back;
   XYZCloudAdapter::convert_to_custom(msg, back);
 
-  ASSERT_NE(back, nullptr);
-  EXPECT_EQ(back->header.frame_id, source->header.frame_id);
-  EXPECT_EQ(back->header.stamp, source->header.stamp);
-  EXPECT_EQ(back->width, source->width);
-  EXPECT_EQ(back->height, source->height);
-  EXPECT_EQ(back->is_dense, source->is_dense);
-  ASSERT_EQ(back->size(), source->size());
-  for (std::size_t i = 0; i < source->size(); ++i) {
-    EXPECT_EQ((*back)[i].x, (*source)[i].x);
-    EXPECT_EQ((*back)[i].y, (*source)[i].y);
-    EXPECT_EQ((*back)[i].z, (*source)[i].z);
+  EXPECT_EQ(back.header.frame_id, source.header.frame_id);
+  EXPECT_EQ(back.header.stamp, source.header.stamp);
+  EXPECT_EQ(back.width, source.width);
+  EXPECT_EQ(back.height, source.height);
+  EXPECT_EQ(back.is_dense, source.is_dense);
+  ASSERT_EQ(back.size(), source.size());
+  for (std::size_t i = 0; i < source.size(); ++i) {
+    EXPECT_EQ(back[i].x, source[i].x);
+    EXPECT_EQ(back[i].y, source[i].y);
+    EXPECT_EQ(back[i].z, source[i].z);
   }
 }
 
 TEST(PointCloudAdapterTest, RoundTripOtherPointType)
 {
-  auto source = pcl::make_shared<XYZICloud>();
-  source->resize(5);
-  source->header.frame_id = "xyzi";
-  source->header.stamp = 42;
-  for (std::size_t i = 0; i < source->size(); ++i) {
-    (*source)[i].x = static_cast<float>(i);
-    (*source)[i].y = static_cast<float>(2 * i);
-    (*source)[i].z = static_cast<float>(3 * i);
-    (*source)[i].intensity = 0.5f + static_cast<float>(i);
+  XYZICloud source;
+  source.resize(5);
+  source.header.frame_id = "xyzi";
+  source.header.stamp = 42;
+  for (std::size_t i = 0; i < source.size(); ++i) {
+    source[i].x = static_cast<float>(i);
+    source[i].y = static_cast<float>(2 * i);
+    source[i].z = static_cast<float>(3 * i);
+    source[i].intensity = 0.5f + static_cast<float>(i);
   }
   PointCloud2 msg;
-  XYZICloudAdapter::convert_to_ros_message(XYZICloudPtr(source), msg);
+  XYZICloudAdapter::convert_to_ros_message(source, msg);
   bool has_intensity = false;
   for (const auto & field : msg.fields) {
     has_intensity = has_intensity || field.name == "intensity";
   }
   EXPECT_TRUE(has_intensity);
 
-  XYZICloudPtr back;
+  XYZICloud back;
   XYZICloudAdapter::convert_to_custom(msg, back);
-  ASSERT_NE(back, nullptr);
-  ASSERT_EQ(back->size(), source->size());
-  for (std::size_t i = 0; i < source->size(); ++i) {
-    EXPECT_EQ((*back)[i].x, (*source)[i].x);
-    EXPECT_EQ((*back)[i].y, (*source)[i].y);
-    EXPECT_EQ((*back)[i].z, (*source)[i].z);
-    EXPECT_EQ((*back)[i].intensity, (*source)[i].intensity);
+  ASSERT_EQ(back.size(), source.size());
+  for (std::size_t i = 0; i < source.size(); ++i) {
+    EXPECT_EQ(back[i].x, source[i].x);
+    EXPECT_EQ(back[i].y, source[i].y);
+    EXPECT_EQ(back[i].z, source[i].z);
+    EXPECT_EQ(back[i].intensity, source[i].intensity);
   }
 }
 
 TEST(PointCloudAdapterTest, DefaultCloudBecomesEmptyMessage)
 {
-  const XYZCloudPtr source = pcl::make_shared<XYZCloud>();
+  const XYZCloud source;
   PointCloud2 msg;
   XYZCloudAdapter::convert_to_ros_message(source, msg);
   EXPECT_EQ(msg.width, 0u);
   EXPECT_TRUE(msg.data.empty());
 
-  XYZCloudPtr back;
+  XYZCloud back;
   XYZCloudAdapter::convert_to_custom(msg, back);
-  ASSERT_NE(back, nullptr);
-  EXPECT_TRUE(back->empty());
+  EXPECT_TRUE(back.empty());
 }
 
 // Fields that the point type needs but the message lacks are left at their default value:
@@ -430,19 +422,12 @@ TEST(PointCloudAdapterTest, MissingFieldIsLeftAtDefault)
     *y = 5.0f + static_cast<float>(i);
   }
 
-  XYZCloudPtr custom;
+  XYZCloud custom;
   EXPECT_NO_THROW(XYZCloudAdapter::convert_to_custom(msg, custom));
-  ASSERT_NE(custom, nullptr);
-  ASSERT_EQ(custom->size(), 2u);
-  EXPECT_EQ((*custom)[1].x, 2.0f);
-  EXPECT_EQ((*custom)[1].y, 6.0f);
-  EXPECT_EQ((*custom)[1].z, 0.0f);
-}
-
-TEST(PointCloudAdapterTest, NullPointerCannotBePublished)
-{
-  PointCloud2 msg;
-  EXPECT_THROW(XYZCloudAdapter::convert_to_ros_message(XYZCloudPtr(), msg), std::invalid_argument);
+  ASSERT_EQ(custom.size(), 2u);
+  EXPECT_EQ(custom[1].x, 2.0f);
+  EXPECT_EQ(custom[1].y, 6.0f);
+  EXPECT_EQ(custom[1].z, 0.0f);
 }
 
 TEST(PointIndicesAdapterTest, ConvertAndRoundTrip)
@@ -619,20 +604,22 @@ TEST_F(IntraProcessAdapterTest, PCLPointCloud2IsDeliveredWithoutConversion)
   EXPECT_EQ(received->header.frame_id, "pcl_frame");
 }
 
-// The pointer is shared, not copied: the subscriber gets the cloud the publisher made.
-TEST_F(IntraProcessAdapterTest, PointCloudIsSharedWithoutConversion)
+// With the adapter on both ends the very object that was published is delivered.
+TEST_F(IntraProcessAdapterTest, PointCloudIsDeliveredWithoutConversion)
 {
   auto pub = pub_node_->create_publisher<XYZCloudAdapter>(topic_, 10);
-  XYZCloudPtr received;
+  std::unique_ptr<XYZCloud> received;
   auto sub = sub_node_->create_subscription<XYZCloudAdapter>(
-    topic_, 10, [&](const XYZCloudPtr & cloud) {received = cloud;});
+    topic_, 10, [&](std::unique_ptr<XYZCloud> cloud) {received = std::move(cloud);});
 
-  const XYZCloudPtr sent = makeXYZCloud(4, 1);
-  pub->publish(sent);
+  auto sent = std::make_unique<XYZCloud>(makeXYZCloud(4, 1));
+  const XYZCloud * sent_address = sent.get();
+  const pcl::PointXYZ * sent_points = sent->points.data();
+  pub->publish(std::move(sent));
 
   ASSERT_TRUE(spinUntil([&] {return received != nullptr;}));
-  EXPECT_EQ(received.get(), sent.get());
-  EXPECT_EQ(received->points.data(), sent->points.data());
+  EXPECT_EQ(received.get(), sent_address);
+  EXPECT_EQ(received->points.data(), sent_points);
 }
 
 // Custom type in, plain message out: this goes through convert_to_ros_message.
@@ -643,7 +630,7 @@ TEST_F(IntraProcessAdapterTest, AdaptedPublisherToPlainSubscription)
   auto sub = sub_node_->create_subscription<PointCloud2>(
     topic_, 10, [&](std::unique_ptr<PointCloud2> msg) {received = std::move(msg);});
 
-  pub->publish(makeXYZCloud(3, 2));
+  pub->publish(std::make_unique<XYZCloud>(makeXYZCloud(3, 2)));
 
   ASSERT_TRUE(spinUntil([&] {return received != nullptr;}));
   EXPECT_EQ(received->header.frame_id, "pcl_frame");
@@ -659,9 +646,9 @@ TEST_F(IntraProcessAdapterTest, AdaptedPublisherToPlainSubscription)
 TEST_F(IntraProcessAdapterTest, PlainPublisherToAdaptedSubscription)
 {
   auto pub = pub_node_->create_publisher<PointCloud2>(topic_, 10);
-  XYZCloudPtr received;
+  std::unique_ptr<XYZCloud> received;
   auto sub = sub_node_->create_subscription<XYZCloudAdapter>(
-    topic_, 10, [&](const XYZCloudPtr & cloud) {received = cloud;});
+    topic_, 10, [&](std::unique_ptr<XYZCloud> cloud) {received = std::move(cloud);});
 
   PointCloud2 msg;
   XYZCloudAdapter::convert_to_ros_message(makeXYZCloud(3, 2), msg);
@@ -673,6 +660,27 @@ TEST_F(IntraProcessAdapterTest, PlainPublisherToAdaptedSubscription)
   EXPECT_EQ(received->height, 2u);
   ASSERT_EQ(received->size(), 6u);
   EXPECT_EQ((*received)[5].z, 25.0f);
+}
+
+// Two adapted subscriptions: rclcpp copies the cloud for the extra one.
+TEST_F(IntraProcessAdapterTest, PointCloudWithTwoAdaptedSubscriptions)
+{
+  auto pub = pub_node_->create_publisher<XYZCloudAdapter>(topic_, 10);
+  std::unique_ptr<XYZCloud> first;
+  std::unique_ptr<XYZCloud> second;
+  auto sub1 = sub_node_->create_subscription<XYZCloudAdapter>(
+    topic_, 10, [&](std::unique_ptr<XYZCloud> cloud) {first = std::move(cloud);});
+  auto sub2 = sub_node_->create_subscription<XYZCloudAdapter>(
+    topic_, 10, [&](std::unique_ptr<XYZCloud> cloud) {second = std::move(cloud);});
+
+  pub->publish(std::make_unique<XYZCloud>(makeXYZCloud(3, 2)));
+
+  ASSERT_TRUE(spinUntil([&] {return first != nullptr && second != nullptr;}));
+  EXPECT_NE(first.get(), second.get());
+  ASSERT_EQ(first->size(), 6u);
+  ASSERT_EQ(second->size(), 6u);
+  EXPECT_EQ((*first)[5].z, 25.0f);
+  EXPECT_EQ((*second)[5].z, 25.0f);
 }
 
 TEST_F(IntraProcessAdapterTest, AdaptedPCLPointCloud2ToPlainSubscription)
@@ -764,18 +772,16 @@ protected:
 TEST_F(InterProcessAdapterTest, PointCloudIsDeliveredThroughMiddleware)
 {
   auto pub = pub_node_->create_publisher<XYZCloudAdapter>(topic_, 10);
-  XYZCloudPtr received;
+  std::unique_ptr<XYZCloud> received;
   auto sub = sub_node_->create_subscription<XYZCloudAdapter>(
-    topic_, 10, [&](const XYZCloudPtr & cloud) {received = cloud;});
+    topic_, 10, [&](std::unique_ptr<XYZCloud> cloud) {received = std::move(cloud);});
 
   ASSERT_TRUE(spinUntil([&] {return pub->get_subscription_count() > 0;}));
-  const XYZCloudPtr source = makeXYZCloud(3, 2);
-  pub->publish(source);
+  pub->publish(std::make_unique<XYZCloud>(makeXYZCloud(3, 2)));
 
   ASSERT_TRUE(spinUntil([&] {return received != nullptr;}));
-  EXPECT_NE(received.get(), source.get());
   EXPECT_EQ(received->header.frame_id, "pcl_frame");
   EXPECT_EQ(received->header.stamp, 1234567u);
-  ASSERT_EQ(received->size(), source->size());
+  ASSERT_EQ(received->size(), 6u);
   EXPECT_EQ((*received)[4].y, 14.0f);
 }
