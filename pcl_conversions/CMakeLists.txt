@@ -61,6 +61,9 @@ if(BUILD_TESTING)
 
   ament_add_gtest(${PROJECT_NAME}-test test/test_pcl_conversions.cpp)
   target_link_libraries(${PROJECT_NAME}-test ${PROJECT_NAME})
+
+  ament_add_gtest(${PROJECT_NAME}-type-adapters-test test/test_type_adapters.cpp)
+  target_link_libraries(${PROJECT_NAME}-type-adapters-test ${PROJECT_NAME})
 endif()
 
 ament_export_targets(${PROJECT_NAME}_export)
