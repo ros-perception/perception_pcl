@@ -109,3 +109,5 @@ ament_add_pytest_test(test_filter_voxel_grid_node
       FILTER_EXECUTABLE=filter_voxel_grid_node
   APPEND_ENV AMENT_PREFIX_PATH=${CMAKE_CURRENT_BINARY_DIR}/test_ament_index
 )
+
+ament_add_pytest_test(test_voxel_grid_frames test_voxel_grid_frames.py)

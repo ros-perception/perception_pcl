@@ -42,6 +42,7 @@
 pcl_ros::VoxelGrid::VoxelGrid(const rclcpp::NodeOptions & options)
 : Filter("VoxelGridNode", options)
 {
+  use_frame_params();
   std::vector<std::string> common_param_names = add_common_params();
 
   rcl_interfaces::msg::ParameterDescriptor leaf_size_desc;
