@@ -152,7 +152,8 @@ transformPointCloud(
   }
 
   // Check if distance is available
-  int dist_idx = pcl::getFieldIndex(in, "distance");
+  const int dist_idx = pcl::getFieldIndex(in, "distance");
+  const auto distance_offset = dist_idx < 0 ? 0u : in.fields[dist_idx].offset;
 
   // Copy the other data
   if (&in != &out) {
@@ -179,7 +180,7 @@ transformPointCloud(
     Eigen::Vector4f pt_out;
 
     bool max_range_point = false;
-    int distance_ptr_offset = i * in.point_step + in.fields[dist_idx].offset;
+    const size_t distance_ptr_offset = i * in.point_step + distance_offset;
     const float * distance_ptr = (dist_idx < 0 ?
       NULL : reinterpret_cast<const float *>(&in.data[distance_ptr_offset]));
     if (!std::isfinite(pt[0]) || !std::isfinite(pt[1]) || !std::isfinite(pt[2])) {
