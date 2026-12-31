@@ -565,7 +565,19 @@ namespace pcl {
     pcl::PCLPointCloud2 pcl_pc2;
 #if PCL_VERSION_COMPARE(>=, 1, 14, 1)
     // if PCL version is recent enough, request that all padding be removed to make the msg as small as possible
-    pcl::toPCLPointCloud2(pcl_cloud, pcl_pc2, false);
+    if (pcl_cloud.empty()) {
+      // PCL's unpadded path aborts on an empty cloud when the standard library is built with
+      // assertions, so convert a single point and remove it again. This keeps the layout the same
+      // as for a non-empty cloud.
+      // TODO: remove once https://github.com/PointCloudLibrary/pcl/pull/6573 is available
+      auto one_point = pcl_cloud;
+      one_point.resize(1);
+      pcl::toPCLPointCloud2(one_point, pcl_pc2, false);
+      pcl_pc2.data.clear();
+      pcl_pc2.width = pcl_pc2.row_step = 0;
+    } else {
+      pcl::toPCLPointCloud2(pcl_cloud, pcl_pc2, false);
+    }
 #else
     pcl::toPCLPointCloud2(pcl_cloud, pcl_pc2);
 #endif

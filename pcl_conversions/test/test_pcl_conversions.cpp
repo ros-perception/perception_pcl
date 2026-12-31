@@ -127,6 +127,28 @@ TEST(PCLPointCloud2Tests, fromROSMsgClearsPreviousPoints) {
   EXPECT_EQ(msg.header.frame_id, cloud.header.frame_id);
 }
 
+TEST(PCLPointCloud2Tests, toROSMsgEmptyCloudKeepsLayout) {
+  pcl::PointCloud<pcl::PointXYZI> cloud;
+  cloud.header.frame_id = "lidar";
+  cloud.header.stamp = 1234567;
+  cloud.is_dense = false;
+  sensor_msgs::msg::PointCloud2 empty_msg;
+  pcl::toROSMsg(cloud, empty_msg);
+
+  cloud.resize(1);
+  sensor_msgs::msg::PointCloud2 full_msg;
+  pcl::toROSMsg(cloud, full_msg);
+
+  EXPECT_EQ(full_msg.header, empty_msg.header);
+  EXPECT_EQ(full_msg.fields, empty_msg.fields);
+  EXPECT_EQ(full_msg.point_step, empty_msg.point_step);
+  EXPECT_EQ(full_msg.is_dense, empty_msg.is_dense);
+  EXPECT_EQ(0U, empty_msg.width);
+  EXPECT_EQ(1U, empty_msg.height);
+  EXPECT_EQ(0U, empty_msg.row_step);
+  EXPECT_TRUE(empty_msg.data.empty());
+}
+
 TEST(PCLPointCloud2Tests, concatenateTwoEmptyClouds) {
   const auto empty = makeXYZCloud(0);
   auto result = makeXYZCloud(1);
