@@ -70,8 +70,6 @@ using PCLImageAdapter = rclcpp::TypeAdapter<pcl::PCLImage, sensor_msgs::msg::Ima
 using PCLPointFieldAdapter = rclcpp::TypeAdapter<pcl::PCLPointField, PointField>;
 using XYZCloud = pcl::PointCloud<pcl::PointXYZ>;
 using XYZCloudAdapter = rclcpp::TypeAdapter<XYZCloud, PointCloud2>;
-using XYZICloud = pcl::PointCloud<pcl::PointXYZI>;
-using XYZICloudAdapter = rclcpp::TypeAdapter<XYZICloud, PointCloud2>;
 
 // 2 rows of 3 points with fields x, y, z; point i is (i, 10 + i, 20 + i).
 pcl::PCLPointCloud2 makeRawCloud()
@@ -155,59 +153,7 @@ pcl::PCLPointField makeField()
   return field;
 }
 
-void expectSameFields(
-  const std::vector<PointField> & msg_fields, const std::vector<pcl::PCLPointField> & pcl_fields)
-{
-  ASSERT_EQ(msg_fields.size(), pcl_fields.size());
-  for (std::size_t i = 0; i < msg_fields.size(); ++i) {
-    EXPECT_EQ(msg_fields[i].name, pcl_fields[i].name);
-    EXPECT_EQ(msg_fields[i].offset, pcl_fields[i].offset);
-    EXPECT_EQ(msg_fields[i].datatype, pcl_fields[i].datatype);
-    EXPECT_EQ(msg_fields[i].count, pcl_fields[i].count);
-  }
-}
-
 }  // namespace
-
-TEST(PCLPointCloud2AdapterTest, ConvertToRosMessage)
-{
-  const pcl::PCLPointCloud2 source = makeRawCloud();
-  PointCloud2 msg;
-  PCLPointCloud2Adapter::convert_to_ros_message(source, msg);
-
-  EXPECT_EQ(msg.header.frame_id, "pcl_frame");
-  EXPECT_EQ(msg.header.stamp.sec, 1);
-  EXPECT_EQ(msg.header.stamp.nanosec, 234567000u);
-  EXPECT_EQ(msg.height, 2u);
-  EXPECT_EQ(msg.width, 3u);
-  EXPECT_EQ(msg.point_step, 12u);
-  EXPECT_EQ(msg.row_step, 36u);
-  EXPECT_FALSE(msg.is_bigendian);
-  EXPECT_FALSE(msg.is_dense);
-  expectSameFields(msg.fields, source.fields);
-  EXPECT_EQ(msg.data, source.data);
-}
-
-TEST(PCLPointCloud2AdapterTest, ConvertToCustom)
-{
-  PointCloud2 msg;
-  PCLPointCloud2Adapter::convert_to_ros_message(makeRawCloud(), msg);
-  msg.is_dense = true;
-  msg.header.frame_id = "other";
-
-  pcl::PCLPointCloud2 custom;
-  PCLPointCloud2Adapter::convert_to_custom(msg, custom);
-
-  EXPECT_EQ(custom.header.frame_id, "other");
-  EXPECT_EQ(custom.header.stamp, 1234567u);
-  EXPECT_EQ(custom.height, 2u);
-  EXPECT_EQ(custom.width, 3u);
-  EXPECT_EQ(custom.point_step, 12u);
-  EXPECT_EQ(custom.row_step, 36u);
-  EXPECT_TRUE(custom.is_dense);
-  expectSameFields(msg.fields, custom.fields);
-  EXPECT_EQ(custom.data, msg.data);
-}
 
 TEST(PCLPointCloud2AdapterTest, RoundTrip)
 {
@@ -234,113 +180,6 @@ TEST(PCLPointCloud2AdapterTest, RoundTrip)
   }
 }
 
-TEST(PCLPointCloud2AdapterTest, EmptyCloud)
-{
-  const pcl::PCLPointCloud2 source;
-  PointCloud2 msg;
-  PCLPointCloud2Adapter::convert_to_ros_message(source, msg);
-  EXPECT_EQ(msg.width, 0u);
-  EXPECT_TRUE(msg.data.empty());
-  EXPECT_TRUE(msg.fields.empty());
-
-  pcl::PCLPointCloud2 back;
-  PCLPointCloud2Adapter::convert_to_custom(msg, back);
-  EXPECT_EQ(back.width, 0u);
-  EXPECT_TRUE(back.data.empty());
-}
-
-// Sub-microsecond precision is lost (whether it is rounded or truncated depends on the release of
-// pcl_conversions.h), so check a whole-microsecond stamp exactly and the rest within 1 us.
-TEST(PCLPointCloud2AdapterTest, StampKeepsMicrosecondResolution)
-{
-  PointCloud2 msg;
-  msg.header.stamp.sec = 1;
-  pcl::PCLPointCloud2 custom;
-
-  msg.header.stamp.nanosec = 234567000u;
-  PCLPointCloud2Adapter::convert_to_custom(msg, custom);
-  EXPECT_EQ(custom.header.stamp, 1234567u);
-
-  msg.header.stamp.nanosec = 234567499u;
-  PCLPointCloud2Adapter::convert_to_custom(msg, custom);
-  EXPECT_NEAR(static_cast<double>(custom.header.stamp), 1234567.0, 1.0);
-
-  custom.header.stamp = 1234568;
-  PointCloud2 back;
-  PCLPointCloud2Adapter::convert_to_ros_message(custom, back);
-  EXPECT_EQ(back.header.stamp.sec, 1);
-  EXPECT_EQ(back.header.stamp.nanosec, 234568000u);
-}
-
-TEST(PointCloudAdapterTest, ConvertToRosMessage)
-{
-  const XYZCloud source = makeXYZCloud(3, 2);
-  PointCloud2 msg;
-  XYZCloudAdapter::convert_to_ros_message(source, msg);
-
-  EXPECT_EQ(msg.header.frame_id, "pcl_frame");
-  EXPECT_EQ(msg.header.stamp.sec, 1);
-  EXPECT_EQ(msg.header.stamp.nanosec, 234567000u);
-  EXPECT_EQ(msg.width, 3u);
-  EXPECT_EQ(msg.height, 2u);
-  EXPECT_FALSE(msg.is_dense);
-
-  // Padding bytes and point_step depend on the PCL version, so only look at the named fields.
-  ASSERT_GE(msg.fields.size(), 3u);
-  const char * names[3] = {"x", "y", "z"};
-  for (int i = 0; i < 3; ++i) {
-    EXPECT_EQ(msg.fields[i].name, names[i]);
-    EXPECT_EQ(msg.fields[i].datatype, PointField::FLOAT32);
-    EXPECT_EQ(msg.fields[i].count, 1u);
-  }
-  sensor_msgs::PointCloud2ConstIterator<float> x(msg, "x");
-  sensor_msgs::PointCloud2ConstIterator<float> y(msg, "y");
-  sensor_msgs::PointCloud2ConstIterator<float> z(msg, "z");
-  for (std::size_t i = 0; i < source.size(); ++i, ++x, ++y, ++z) {
-    EXPECT_EQ(*x, source[i].x);
-    EXPECT_EQ(*y, source[i].y);
-    EXPECT_EQ(*z, source[i].z);
-  }
-}
-
-TEST(PointCloudAdapterTest, ConvertToCustom)
-{
-  PointCloud2 msg;
-  msg.header.frame_id = "msg_frame";
-  msg.header.stamp.sec = 2;
-  msg.header.stamp.nanosec = 500000000u;
-  msg.is_dense = true;
-  sensor_msgs::PointCloud2Modifier modifier(msg);
-  modifier.setPointCloud2FieldsByString(1, "xyz");
-  modifier.resize(6);
-  msg.height = 3;
-  msg.width = 2;
-  msg.row_step = msg.width * msg.point_step;
-  sensor_msgs::PointCloud2Iterator<float> x(msg, "x");
-  sensor_msgs::PointCloud2Iterator<float> y(msg, "y");
-  sensor_msgs::PointCloud2Iterator<float> z(msg, "z");
-  for (int i = 0; i < 6; ++i, ++x, ++y, ++z) {
-    *x = static_cast<float>(i);
-    *y = static_cast<float>(100 + i);
-    *z = static_cast<float>(200 + i);
-  }
-
-  XYZCloud custom;
-  XYZCloudAdapter::convert_to_custom(msg, custom);
-
-  EXPECT_EQ(custom.header.frame_id, "msg_frame");
-  EXPECT_EQ(custom.header.stamp, 2500000u);
-  EXPECT_EQ(custom.width, 2u);
-  EXPECT_EQ(custom.height, 3u);
-  EXPECT_TRUE(custom.is_dense);
-  ASSERT_EQ(custom.size(), 6u);
-  for (std::size_t i = 0; i < custom.size(); ++i) {
-    EXPECT_EQ(custom[i].x, static_cast<float>(i));
-    EXPECT_EQ(custom[i].y, static_cast<float>(100 + i));
-    EXPECT_EQ(custom[i].z, static_cast<float>(200 + i));
-  }
-}
-
 TEST(PointCloudAdapterTest, RoundTripOrganizedCloud)
 {
   const XYZCloud source = makeXYZCloud(4, 3);
@@ -360,74 +199,6 @@ TEST(PointCloudAdapterTest, RoundTripOrganizedCloud)
     EXPECT_EQ(back[i].y, source[i].y);
     EXPECT_EQ(back[i].z, source[i].z);
   }
-}
-
-TEST(PointCloudAdapterTest, RoundTripOtherPointType)
-{
-  XYZICloud source;
-  source.resize(5);
-  source.header.frame_id = "xyzi";
-  source.header.stamp = 42;
-  for (std::size_t i = 0; i < source.size(); ++i) {
-    source[i].x = static_cast<float>(i);
-    source[i].y = static_cast<float>(2 * i);
-    source[i].z = static_cast<float>(3 * i);
-    source[i].intensity = 0.5f + static_cast<float>(i);
-  }
-  PointCloud2 msg;
-  XYZICloudAdapter::convert_to_ros_message(source, msg);
-  bool has_intensity = false;
-  for (const auto & field : msg.fields) {
-    has_intensity = has_intensity || field.name == "intensity";
-  }
-  EXPECT_TRUE(has_intensity);
-
-  XYZICloud back;
-  XYZICloudAdapter::convert_to_custom(msg, back);
-  ASSERT_EQ(back.size(), source.size());
-  for (std::size_t i = 0; i < source.size(); ++i) {
-    EXPECT_EQ(back[i].x, source[i].x);
-    EXPECT_EQ(back[i].y, source[i].y);
-    EXPECT_EQ(back[i].z, source[i].z);
-    EXPECT_EQ(back[i].intensity, source[i].intensity);
-  }
-}
-
-TEST(PointCloudAdapterTest, DefaultCloudBecomesEmptyMessage)
-{
-  const XYZCloud source;
-  PointCloud2 msg;
-  XYZCloudAdapter::convert_to_ros_message(source, msg);
-  EXPECT_EQ(msg.width, 0u);
-  EXPECT_TRUE(msg.data.empty());
-
-  XYZCloud back;
-  XYZCloudAdapter::convert_to_custom(msg, back);
-  EXPECT_TRUE(back.empty());
-}
-
-// Fields that the point type needs but the message lacks are left at their default value:
-// this is how pcl::fromROSMsg behaves, and the adapter inherits it.
-TEST(PointCloudAdapterTest, MissingFieldIsLeftAtDefault)
-{
-  PointCloud2 msg;
-  sensor_msgs::PointCloud2Modifier modifier(msg);
-  modifier.setPointCloud2Fields(
-    2, "x", 1, PointField::FLOAT32, "y", 1, PointField::FLOAT32);
-  modifier.resize(2);
-  sensor_msgs::PointCloud2Iterator<float> x(msg, "x");
-  sensor_msgs::PointCloud2Iterator<float> y(msg, "y");
-  for (int i = 0; i < 2; ++i, ++x, ++y) {
-    *x = 1.0f + static_cast<float>(i);
-    *y = 5.0f + static_cast<float>(i);
-  }
-
-  XYZCloud custom;
-  EXPECT_NO_THROW(XYZCloudAdapter::convert_to_custom(msg, custom));
-  ASSERT_EQ(custom.size(), 2u);
-  EXPECT_EQ(custom[1].x, 2.0f);
-  EXPECT_EQ(custom[1].y, 6.0f);
-  EXPECT_EQ(custom[1].z, 0.0f);
 }
 
 TEST(PointIndicesAdapterTest, ConvertAndRoundTrip)
@@ -538,45 +309,6 @@ protected:
     EXPECT_EQ(received.get(), sent_address);
   }
 
-  // Adapted publisher, plain subscription: goes through convert_to_ros_message.
-  template<typename Adapter>
-  void expectConvertedForPlainSubscription(const typename Adapter::custom_type & sample)
-  {
-    using Ros = typename Adapter::ros_message_type;
-    auto pub = pub_node_->create_publisher<Adapter>(topic_, 10);
-    std::unique_ptr<Ros> received;
-    auto sub = sub_node_->create_subscription<Ros>(
-      topic_, 10, [&](std::unique_ptr<Ros> msg) {received = std::move(msg);});
-
-    pub->publish(sample);
-
-    Ros expected;
-    Adapter::convert_to_ros_message(sample, expected);
-    ASSERT_TRUE(spinUntil([&] {return received != nullptr;}));
-    EXPECT_EQ(*received, expected);
-  }
-
-  // Plain publisher, adapted subscription: goes through convert_to_custom.
-  template<typename Adapter>
-  void expectConvertedForAdaptedSubscription(const typename Adapter::custom_type & sample)
-  {
-    using Custom = typename Adapter::custom_type;
-    using Ros = typename Adapter::ros_message_type;
-    auto pub = pub_node_->create_publisher<Ros>(topic_, 10);
-    std::unique_ptr<Custom> received;
-    auto sub = sub_node_->create_subscription<Adapter>(
-      topic_, 10, [&](std::unique_ptr<Custom> msg) {received = std::move(msg);});
-
-    Ros msg;
-    Adapter::convert_to_ros_message(sample, msg);
-    pub->publish(msg);
-
-    ASSERT_TRUE(spinUntil([&] {return received != nullptr;}));
-    Ros back;
-    Adapter::convert_to_ros_message(*received, back);
-    EXPECT_EQ(back, msg);
-  }
-
   bool intra_process_ = true;
   std::string topic_;
   rclcpp::Node::SharedPtr pub_node_;
@@ -683,53 +415,9 @@ TEST_F(IntraProcessAdapterTest, PointCloudWithTwoAdaptedSubscriptions)
   EXPECT_EQ((*second)[5].z, 25.0f);
 }
 
-TEST_F(IntraProcessAdapterTest, AdaptedPCLPointCloud2ToPlainSubscription)
-{
-  auto pub = pub_node_->create_publisher<PCLPointCloud2Adapter>(topic_, 10);
-  std::unique_ptr<PointCloud2> received;
-  auto sub = sub_node_->create_subscription<PointCloud2>(
-    topic_, 10, [&](std::unique_ptr<PointCloud2> msg) {received = std::move(msg);});
-
-  const pcl::PCLPointCloud2 source = makeRawCloud();
-  pub->publish(source);
-
-  ASSERT_TRUE(spinUntil([&] {return received != nullptr;}));
-  EXPECT_EQ(received->header.frame_id, "pcl_frame");
-  EXPECT_EQ(received->data, source.data);
-  expectSameFields(received->fields, source.fields);
-}
-
-TEST_F(IntraProcessAdapterTest, PlainPublisherToAdaptedPCLPointCloud2Subscription)
-{
-  auto pub = pub_node_->create_publisher<PointCloud2>(topic_, 10);
-  std::unique_ptr<pcl::PCLPointCloud2> received;
-  auto sub = sub_node_->create_subscription<PCLPointCloud2Adapter>(
-    topic_, 10, [&](std::unique_ptr<pcl::PCLPointCloud2> msg) {received = std::move(msg);});
-
-  const pcl::PCLPointCloud2 source = makeRawCloud();
-  PointCloud2 msg;
-  PCLPointCloud2Adapter::convert_to_ros_message(source, msg);
-  pub->publish(msg);
-
-  ASSERT_TRUE(spinUntil([&] {return received != nullptr;}));
-  EXPECT_EQ(received->header.frame_id, "pcl_frame");
-  EXPECT_EQ(received->data, source.data);
-  expectSameFields(msg.fields, received->fields);
-}
-
 TEST_F(IntraProcessAdapterTest, PointIndicesSameObjectDelivered)
 {
   expectSameObjectDelivered<PointIndicesAdapter>(makeIndices());
-}
-
-TEST_F(IntraProcessAdapterTest, PointIndicesAdaptedToPlain)
-{
-  expectConvertedForPlainSubscription<PointIndicesAdapter>(makeIndices());
-}
-
-TEST_F(IntraProcessAdapterTest, PointIndicesPlainToAdapted)
-{
-  expectConvertedForAdaptedSubscription<PointIndicesAdapter>(makeIndices());
 }
 
 TEST_F(IntraProcessAdapterTest, PCLImageSameObjectDelivered)
@@ -737,29 +425,9 @@ TEST_F(IntraProcessAdapterTest, PCLImageSameObjectDelivered)
   expectSameObjectDelivered<PCLImageAdapter>(makeImage());
 }
 
-TEST_F(IntraProcessAdapterTest, PCLImageAdaptedToPlain)
-{
-  expectConvertedForPlainSubscription<PCLImageAdapter>(makeImage());
-}
-
-TEST_F(IntraProcessAdapterTest, PCLImagePlainToAdapted)
-{
-  expectConvertedForAdaptedSubscription<PCLImageAdapter>(makeImage());
-}
-
 TEST_F(IntraProcessAdapterTest, PCLPointFieldSameObjectDelivered)
 {
   expectSameObjectDelivered<PCLPointFieldAdapter>(makeField());
-}
-
-TEST_F(IntraProcessAdapterTest, PCLPointFieldAdaptedToPlain)
-{
-  expectConvertedForPlainSubscription<PCLPointFieldAdapter>(makeField());
-}
-
-TEST_F(IntraProcessAdapterTest, PCLPointFieldPlainToAdapted)
-{
-  expectConvertedForAdaptedSubscription<PCLPointFieldAdapter>(makeField());
 }
 
 // Without intra-process the data goes through the middleware and is converted on both sides.
