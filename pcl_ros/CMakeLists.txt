@@ -268,6 +268,8 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_transform_point_cloud2 tests/test_transform_point_cloud2.cpp)
+  target_link_libraries(test_transform_point_cloud2 pcl_ros_tf)
   ament_add_gtest(test_point_cloud tests/test_point_cloud.cpp)
   target_link_libraries(test_point_cloud pcl_ros_tf)
   add_subdirectory(tests/filters)
