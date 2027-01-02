@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -251,6 +253,46 @@ TEST(PCLConversionStamp, FromPCLPreservesClockType)
     pcl_conversions::fromPCL(pcl_stamp, d);
     EXPECT_TRUE(d.get_clock_type() == RCL_CLOCK_UNINITIALIZED);
   }
+}
+
+namespace {
+
+pcl::PolygonMesh makePclMesh() {
+  pcl::PolygonMesh mesh;
+  mesh.header.frame_id = "pcl";
+  mesh.polygons.resize(2);
+  mesh.polygons[0].vertices = {0, 1, 2};
+  mesh.polygons[1].vertices = {2, 1, 3};
+  return mesh;
+}
+
+void expectPolygons(const pcl_msgs::msg::PolygonMesh &mesh) {
+  ASSERT_EQ(2U, mesh.polygons.size());
+  EXPECT_EQ((std::vector<std::uint32_t>{0, 1, 2}), mesh.polygons[0].vertices);
+  EXPECT_EQ((std::vector<std::uint32_t>{2, 1, 3}), mesh.polygons[1].vertices);
+}
+
+}  // namespace
+
+TEST(PCLConversionPolygonMesh, MoveFromPCLKeepsPolygons)
+{
+  pcl::PolygonMesh pcl_mesh = makePclMesh();
+  pcl_msgs::msg::PolygonMesh mesh;
+  pcl_conversions::moveFromPCL(pcl_mesh, mesh);
+  EXPECT_EQ("pcl", mesh.header.frame_id);
+  expectPolygons(mesh);
+}
+
+TEST(PCLConversionPolygonMesh, MoveRoundTripKeepsPolygons)
+{
+  pcl::PolygonMesh pcl_mesh = makePclMesh();
+  pcl_msgs::msg::PolygonMesh mesh;
+  pcl_conversions::moveFromPCL(pcl_mesh, mesh);
+  pcl::PolygonMesh pcl_mesh2;
+  pcl_conversions::moveToPCL(mesh, pcl_mesh2);
+  ASSERT_EQ(2U, pcl_mesh2.polygons.size());
+  EXPECT_EQ(makePclMesh().polygons[0].vertices, pcl_mesh2.polygons[0].vertices);
+  EXPECT_EQ(makePclMesh().polygons[1].vertices, pcl_mesh2.polygons[1].vertices);
 }
 
 int main(int argc, char **argv) {

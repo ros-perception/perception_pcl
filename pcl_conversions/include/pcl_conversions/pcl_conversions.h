@@ -399,7 +399,7 @@ namespace pcl_conversions {
   }
 
   inline
-  void fromPCL(std::vector<pcl::Vertices> &pcl_verts, std::vector<pcl_msgs::msg::Vertices> &verts)
+  void moveFromPCL(std::vector<pcl::Vertices> &pcl_verts, std::vector<pcl_msgs::msg::Vertices> &verts)
   {
     verts.resize(pcl_verts.size());
     std::vector<pcl::Vertices>::iterator it = pcl_verts.begin();
@@ -458,6 +458,7 @@ namespace pcl_conversions {
   {
     fromPCL(pcl_mesh.header, mesh.header);
     moveFromPCL(pcl_mesh.cloud, mesh.cloud);
+    moveFromPCL(pcl_mesh.polygons, mesh.polygons);
   }
 
   inline
