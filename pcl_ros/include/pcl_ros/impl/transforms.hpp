@@ -225,9 +225,7 @@ transformPointCloud(
 
   transformPointCloud(cloud_in, cloud_out, transform);
   cloud_out.header.frame_id = target_frame;
-  std_msgs::msg::Header header;
-  header.stamp = target_time;
-  cloud_out.header = toPCL(header);
+  cloud_out.header.stamp = toPCL(target_time);
   return true;
 }
 
@@ -257,9 +255,7 @@ transformPointCloudWithNormals(
 
   transformPointCloudWithNormals(cloud_in, cloud_out, transform);
   cloud_out.header.frame_id = target_frame;
-  std_msgs::msg::Header header;
-  header.stamp = target_time;
-  cloud_out.header = toPCL(header);
+  cloud_out.header.stamp = toPCL(target_time);
   return true;
 }
 }  // namespace pcl_ros
